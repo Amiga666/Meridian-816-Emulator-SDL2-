@@ -165,13 +165,14 @@ static void hk_describe(const HostKey *h, char *out, size_t n) {
 }
 
 static void usage(const char *p) {
-    fprintf(stderr, "MERIDIAN 816 Emulator v" MERIDIAN_EMU_VERSION "\nAufruf: %s [--roms DIR] [--pal] [--no-sdram] [--module DATEI] [--scale N] [--run DATEN.MER ... --run PROG.MER] [--module M.MOD] [--no-module-start] [--no-module-fix] [--no-audio] [--ordner DIR (Standard: sdcard neben dem Programm)] [--no-dienst] [--show-cursor] [--hotkey MODIFIER] [--ablage-port N (0 = aus, Standard 8816)] [--dienst-test] [--disk1 IMG] [--disk2 IMG] [--disk0 IMG] [--fullscreen] [--version]\n"
+    fprintf(stderr, "MERIDIAN 816 Emulator v" MERIDIAN_EMU_VERSION "\nAufruf: %s [--roms DIR] [--pal] [--no-sdram] [--module DATEI] [--scale N] [--run DATEN.MER ... --run PROG.MER] [--module M.MOD] [--no-module-start] [--no-module-fix] [--no-audio] [--ordner DIR (Standard: sdcard neben dem Programm)] [--no-dienst] [--show-cursor] [--hotkey MODIFIER] [--layout de|mac|us] [--ablage-port N (0 = aus, Standard 8816)] [--dienst-test] [--disk1 IMG] [--disk2 IMG] [--disk0 IMG] [--fullscreen] [--version]\n"
         "Hotkeys mit der Host-Taste (macOS: Cmd, Linux: Win/Super, Windows: Strg+Umschalt; aenderbar mit --hotkey gui|ctrl+shift|ctrl|alt|f12|scrolllock|pause|printscreen|menu):\n"
         "  Cmd+R Reset   Cmd+P PAL/NTSC   Cmd+F Vollbild   Cmd+S Screenshot   Cmd+Q Ende\n  Cmd+C Mauszeiger zeigen/verbergen   Cmd+M Ton aus/an   Laufwerk 3 = Ordner DIR/files (Cmd+D zeigt ihn: dort liegen auch gedruckte PDFs)   Cmd+K Kaltstart (mit Cmd/Win auch Cmd+Shift+R)   Cmd+E Modul auswerfen   Cmd+1 / Cmd+2 Laufwerk 1 / 2 auswerfen.   Datei auf das Fenster ziehen: .mer = Programm laden, .mod = Modul stecken, sonst Laufwerk 1 (Shift: 2)\n", p);
 }
 int main(int argc, char **argv) {
     const char *roms = NULL, *module = NULL, *ordner = NULL, *runfile[8] = { NULL },  *disk[3] = { NULL, NULL, NULL }; int nrun = 0, nrun_done = 0; int ablage_port = 8816; bool showcursor = false; bool dtest = false, nodienst = false, noaudio = false, nofix = false, nomod = false, pal = false, sdram = true, full = false; int scale = 2;
     const char *hotkey_s = getenv("MERIDIAN_HOTKEY");
+    const char *layout_s = getenv("MERIDIAN_LAYOUT");           /* de (Standard), mac, us - wie "Keyboard" im MiSTer-Menue */
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--roms") && i + 1 < argc) roms = argv[++i];
         else if (!strcmp(argv[i], "--module") && i + 1 < argc) module = argv[++i];
@@ -183,6 +184,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--no-dienst")) nodienst = true;
         else if (!strcmp(argv[i], "--show-cursor")) showcursor = true;
         else if (!strcmp(argv[i], "--hotkey") && i + 1 < argc) hotkey_s = argv[++i];
+        else if (!strcmp(argv[i], "--layout") && i + 1 < argc) layout_s = argv[++i];
         else if (!strcmp(argv[i], "--ablage-port") && i + 1 < argc) ablage_port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--dienst-test")) dtest = true;
         else if (!strcmp(argv[i], "--ordner") && i + 1 < argc) ordner = argv[++i];
@@ -203,6 +205,12 @@ int main(int argc, char **argv) {
     if (!m && base) { snprintf(path, sizeof path, "%sroms", base); m = m_new(path, sdram); }
     if (!m && base) { snprintf(path, sizeof path, "%s../roms", base); m = m_new(path, sdram); }
     if (!m) { fprintf(stderr, "ROM-Dateien (kern.rom, basic.rom, dos.rom, song.rom, werkstatt.rom) nicht gefunden. --roms DIR benutzen.\n"); return 1; }
+    if (layout_s && *layout_s) {                              /* PFORTE $C10C: Bit 0 Mac, Bit 2 US (Kern 20261113) */
+        if (!strcmp(layout_s, "de") || !strcmp(layout_s, "pc")) m->layout = 0;
+        else if (!strcmp(layout_s, "mac")) m->layout = 1;
+        else if (!strcmp(layout_s, "us")) m->layout = 4;
+        else { fprintf(stderr, "--layout: de, mac oder us erwartet, nicht '%s'\n", layout_s); return 1; }
+    }
     for (int d = 0; d < 3; d++) if (disk[d]) {
         if (m_mount(m, d, disk[d])) { static char nm[3][256]; snprintf(nm[d], 256, "%s", base_name(disk[d])); disk_name[d] = nm[d]; } else fprintf(stderr, "Image '%s' nicht lesbar\n", disk[d]); }
     int dr_state = 0;                                         /* 0 aus, 1 gestartet (wird geprueft), 2 laeuft, 3 Fehler */

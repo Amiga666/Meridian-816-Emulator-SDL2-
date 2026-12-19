@@ -111,7 +111,10 @@ static void conv_sync(Machine *m);
 static uint8_t pin_rd(Machine *m, int r) {
     int k = m->gl_nr;
     switch (r) {
-    case 0x0C: return m->irq_st_pin;
+    case 0x08: return m->pal_idx;                       /* wie die Hardware (pinsel.sv): Index zuruecklesbar */
+    case 0x28: return m->lpal_idx;
+    case 0x0B: return m->irq_en_pin & 3;
+    case 0x0C: return m->irq_st_pin & 3;
     case 0x0D: return m->line; case 0x0E: return m->line >> 8;
     case 0x0F: return m->frame_count;
     case 0x40: return m->gl_nr;

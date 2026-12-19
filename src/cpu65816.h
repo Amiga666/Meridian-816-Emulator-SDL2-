@@ -7,6 +7,7 @@ typedef struct Cpu {
     uint16_t a, x, y, s, d, pc;
     uint8_t  dbr, pbr, p;
     bool     e, stopped, waiting, nmi_edge, irq;
+    uint8_t  i_prev;                    /* I-Flag vor dem letzten Befehl: Grundlage der IRQ-Annahme (wie im Core) */
     uint64_t cyc;                       /* Buszyklen seit Reset */
     void *ctx;
     uint8_t (*rd)(void *, uint32_t);

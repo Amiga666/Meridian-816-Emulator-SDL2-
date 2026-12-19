@@ -107,12 +107,12 @@ static void intr(Cpu *c, uint16_t vn, uint16_t ve, bool brk) {
     if (!c->e) push8(c, c->pbr);
     push16(c, c->pc);
     push8(c, c->e ? ((c->p & ~0x10) | 0x20 | (brk ? 0x10 : 0)) : c->p);
-    c->p |= F_I; c->p &= ~F_D; c->pbr = 0;
+    c->p |= F_I; c->p &= ~F_D; c->pbr = 0; c->i_prev = F_I;
     c->pc = rd16(c, c->e ? ve : vn);
 }
 void cpu_reset(Cpu *c) {
     c->e = true; c->p = 0x34; c->s = 0x1FF; c->d = 0; c->dbr = c->pbr = 0; c->a = c->x = c->y = 0;
-    c->stopped = c->waiting = c->nmi_edge = false; c->cyc = 0;
+    c->stopped = c->waiting = c->nmi_edge = false; c->cyc = 0; c->i_prev = F_I;
     c->pc = rd16(c, 0xFFFC);
 }
 static void branch(Cpu *c, bool cond) { int8_t o = f8(c); if (cond) { c->pc += o; c->cyc++; } }
@@ -124,8 +124,12 @@ int cpu_step(Cpu *c) {
     if (c->nmi_edge) { c->nmi_edge = false; c->waiting = false; intr(c, 0xFFEA, 0xFFFA, false); return (int)(c->cyc - start); }
     if (c->irq) {
         if (c->waiting && (c->p & F_I)) c->waiting = false;
-        else if (!(c->p & F_I)) { c->waiting = false; intr(c, 0xFFEE, 0xFFFE, false); return (int)(c->cyc - start); }
+        else if (!(c->i_prev)) { c->waiting = false; intr(c, 0xFFEE, 0xFFFE, false); return (int)(c->cyc - start); }
     }
+    /* Wie im Core (P65C816.sv, GotInterrupt am letzten Zyklus): der IRQ wird mit dem I-Flag
+       von VOR dem Befehl entschieden. PLP/CLI wirken daher erst einen Befehl spaeter - sonst
+       springt der IRQ zwischen PLP und RTL (BRUN) in Bank 0 und RTI kehrt falsch zurueck. */
+    c->i_prev = c->p & F_I;
     if (c->waiting) { c->cyc += 1; return 1; }
 
     uint8_t op = f8(c); int cc = op & 3, bbb = (op >> 2) & 7, aaa = op >> 5;
