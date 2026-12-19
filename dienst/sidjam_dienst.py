@@ -19,7 +19,7 @@ Klang ORGEL: sidkern (C, 6502 + C64-Umgebung) liefert den Registerstrom
 Server rechnet das Stueck mit sidplayfp, mpg123 dekodiert es hier.
 
 Befehle (Art 20): START breite | STOPP | MODUS ALLEIN|GEMEINSAM |
-KLANG ORGEL|ORIGINAL | WEITER | SKIP | STIMME n | SUCHE text | WUNSCH n |
+KLANG ORGEL|ORIGINAL | CHIP AN|AUS | WEITER | SKIP | STIMME n | SUCHE text | WUNSCH n |
 SPIELE n | STERN n | CHAT text | KOPPELN | AUTO ZUFALL|STERNE|KOMPONIST x|
 JAHR x | HITPARADE | WUNSCHLISTE | C64U AN|AUS
 """
@@ -71,8 +71,11 @@ Z_AUS, Z_LAEDT, Z_BEREIT, Z_SPIELT, Z_FEHLER, Z_WARTET = 0, 1, 2, 3, 4, 5
 A_AUS, A_FUELLT, A_BEREIT, A_SPIELT, A_ENDE = 0, 1, 2, 3, 4
 # J_MODUS: 1 nur Samples (MP3 vom Server), 2 gemeinsam, 4 ORGEL nur fuer die
 # Anzeige (stumm; der Ton kommt aus reSID), 8 Samples fein (zwei Kanaele:
-# oberes Byte bei LAUT 63, Rest bei LAUT 1 - gut 14 Bit statt 8)
-M_ORIGINAL, M_GEMEINSAM, M_ANZEIGE, M_FEIN = 1, 2, 4, 8
+# oberes Byte bei LAUT 63, Rest bei LAUT 1 - gut 14 Bit statt 8), 16 echter SID
+# (die Registerzugriffe gehen roh als $80-$BF in den Ring, die App schreibt sie
+# nach $CE00; die ORGEL zeigt nur an wie bei reSID)
+M_ORIGINAL, M_GEMEINSAM, M_ANZEIGE, M_FEIN, M_CHIP = 1, 2, 4, 8, 16
+R_SID = 0x80                                # Ring: $80 + Chip * $20 + Register
 V_ALLEIN, V_VERBUNDEN, V_VERBINDET, V_KEIN = 0, 1, 2, 3
 SONDER = {"": 0, "quiz": 1, "duell": 2, "thema": 3, "sendeschluss": 4, "sendebeginn": 5}
 
@@ -247,8 +250,8 @@ class Archiv:
         return ziel
 
 
-# Dekoder fuer den Original-Klang wie im Radio
-if sys.platform == "darwin" and shutil.which("ffmpeg"):
+# Dekoder fuer den Original-Klang wie im Radio (ohne mpg123 ebenfalls ffmpeg)
+if (sys.platform == "darwin" or not shutil.which("mpg123")) and shutil.which("ffmpeg"):
     DEKODER = ["ffmpeg", "-loglevel", "quiet", "-i", "-", "-f", "s16le", "-ac", "2", "-ar", "22050", "-"]
 else:
     DEKODER = ["mpg123", "-q", "-s", "-r", "22050", "--stereo", "-"]
@@ -534,6 +537,8 @@ class Spieler:
             modus = M_GEMEINSAM if a.get("gemeinsam") else 0
             if a.get("resid"):
                 modus |= M_ANZEIGE | M_FEIN
+            elif a.get("chip"):
+                modus |= M_ANZEIGE | M_CHIP
             elif a.get("original"):
                 modus |= M_ORIGINAL | M_FEIN
             f.b(J_MODUS, modus)
@@ -644,24 +649,42 @@ class Spieler:
         start_zyklus = int(k.get("start_cycles", 0))
         w = ow.Orgelwandler(cps, k.get("model", "6581"))
         digi = ow.Digi()
-        daten, t_letzt = ow.datensaetze([(0, r, v) for r, v in w.anfang()], 0)
+        a_chip = bool(a.get("chip"))     # (chip heisst unten die Nummer des SIDs)
+        anfang = [(0, r, v) for r, v in w.anfang()]
+        if a_chip:                              # echter SID: beide Sockel leer anfangen
+            anfang += [(0, R_SID + c * 0x20 + r, 0) for c in (0, 1) for r in range(25)]
+        daten, t_letzt = ow.datensaetze(anfang, 0)
         self.schreiben(lauf, daten, b"", b"")
         ende_us = (laenge - ab) * 1e6
         fade_t, fade_stufe = ende_us - 3e6, 14
+        vol = [None, None]                      # echter SID: zuletzt geschriebenes $D418 je Chip
+
+        def stufe(t):
+            """Ausblenden fuer den echten SID: dieselben Stufen wie die ORGEL
+            (ab 3 s vor dem Ende alle 0,2 s eine weniger)"""
+            if t < ende_us - 3e6:
+                return 15
+            return max(0, 14 - int((t - (ende_us - 3e6)) / 200000))
         block_anfang, block_ende = 0.0, float(ow.BLOCK_US)
         roh, d418 = [], []
         letzt24 = -1
 
         def leeren():
             nonlocal t_letzt, fade_t, fade_stufe, roh, d418
-            ist_digi = bool(ton) or len(d418) >= ow.DIGI_JE_BLOCK
+            ist_digi = bool(ton) or a_chip or len(d418) >= ow.DIGI_JE_BLOCK
             aus = []
             for t, reg, wert in roh:
+                if reg >= R_SID:                # echter SID: roh weiter
+                    aus.append((t, reg, wert))
+                    continue
                 for r, v in w.schreiben(reg, wert, ist_digi):
                     aus.append((t, r, v))
             while fade_t < block_ende and fade_stufe >= 0:
                 if fade_t >= block_anfang:
                     aus.append((fade_t, ow.S_AUSBLENDEN, fade_stufe))
+                    for c in (0, 1):
+                        if a_chip and vol[c] is not None:
+                            aus.append((fade_t, R_SID + c * 0x20 + 24, vol[c] & 0xF0 | min(vol[c] & 15, fade_stufe)))
                 fade_t += 200000
                 fade_stufe -= 1
             if block_anfang <= ende_us < block_ende:
@@ -673,7 +696,7 @@ class Spieler:
                 roh2 = lesen_genau(ton.stdout, 2 * n)
                 roh, d418 = [], []
                 return self.schreiben(lauf, daten, roh2[0::2], roh2[1::2])
-            pcm = digi.block(block_anfang, block_ende, [(t, v & 15) for t, v in d418], ist_digi)
+            pcm = digi.block(block_anfang, block_ende, [(t, v & 15) for t, v in d418], ist_digi and not a_chip)
             roh, d418 = [], []
             return self.schreiben(lauf, daten, pcm, pcm)
 
@@ -690,10 +713,17 @@ class Spieler:
                     break
             if block_anfang >= ende_us:
                 break
+            if a_chip and chip < 2 and reg <= 24:  # echter SID: jeder Zugriff, wie er kommt
+                if reg == 24:
+                    vol[chip] = wert
+                    wert = wert & 0xF0 | min(wert & 15, stufe(t))
+                roh.append((t, R_SID + chip * 0x20 + reg, wert))
+                if reg == 24:
+                    wert = vol[chip]
             if chip != 0 or reg > 24:
                 continue
             if reg == 24:
-                if ton:                         # reSID: die ORGEL zeigt nur an (Lautstaerke fest) -
+                if ton or a_chip:                       # reSID: die ORGEL zeigt nur an (Lautstaerke fest) -
                     if wert & 0xF0 == letzt24:  # bei Digis tausende Zugriffe je Sekunde, gebraucht
                         continue                # werden nur Filtermodus und "3 OFF"
                     letzt24 = wert & 0xF0
@@ -1038,6 +1068,7 @@ class Jam:
         self.abst_ende = 0
         self.vorab = None                   # naechstes Stueck, dessen Datei schon geholt wird
         self.stumm = 0                      # Stimmen stumm (Bit 0-2), fuer reSID
+        self.chip_da = False                # die App meldet einen echten SID (START breite SID)
         self.herz_laeuft = False
         self.lock = threading.RLock()
         self.auftraege = queue.Queue()
@@ -1077,7 +1108,8 @@ class Jam:
             teile.append("Song %d/%d%s" % (a["lied"], a["lieder"], wink))
         if a.get("modell_text"):
             teile.append(a["modell_text"])
-        teile.append("reSID" if a.get("resid") else "MP3" if a.get("original") else "ORGEL")
+        teile.append("reSID" if a.get("resid") else "MP3" if a.get("original") else
+                     "SID CHIP" if a.get("chip") else "ORGEL")
         f.text(T_INFO, "  ".join(teile), 64)
         f.text(T_STIL, a.get("stil", ""), 160)
         f.zaehlen(J_INFO)
@@ -1158,10 +1190,12 @@ class Jam:
         if not self.herz_laeuft:
             self.herz_laeuft = True
             threading.Thread(target=self.herz, daemon=True).start()
+        teile = rest.split()
         try:
-            self.breite = max(20, min(60, int(rest or 34)))
+            self.breite = max(20, min(60, int(teile[0] if teile else 34)))
         except ValueError:
             pass
+        self.chip_da = "SID" in [t.upper() for t in teile[1:]]
         f = self.f
         f.b(J_ZUSTAND, Z_AUS)
         f.b(J_VERB, V_ALLEIN)
@@ -1186,7 +1220,24 @@ class Jam:
 
     def wahl_zeigen(self):
         self.f.b(J_WAHL, (1 if self.e.get("klang") == "ORIGINAL" else 0) |
-                 (2 if self.e.get("modus") == "GEMEINSAM" else 0))
+                 (2 if self.e.get("modus") == "GEMEINSAM" else 0) |
+                 (4 if self.chip_an() else 0))
+
+    def chip_an(self):
+        """Klang ORGEL auf dem echten SID: nur wenn die App einen meldet und
+        er nicht abgewaehlt ist"""
+        return self.chip_da and self.e.get("chip", True) and self.e.get("klang") != "ORIGINAL"
+
+    def b_chip(self, rest):
+        an = rest.upper()
+        if an not in ("AN", "AUS"):
+            return -1, "AN OR AUS"
+        self.e["chip"] = an == "AN"
+        self.sichern()
+        self.wahl_zeigen()
+        self.melden("REAL SID " + ("ON" if self.chip_an() else "OFF"))
+        self.neu_anfangen()
+        return None
 
     def b_stopp(self, rest):
         self.offen = False
@@ -1211,6 +1262,14 @@ class Jam:
         f.b(J_SONDER, 0)
         f.b(J_ABST, 0)
         f.w16(J_HOERER, 0)
+        # was sonst nur der Server fuellt, selbst leeren: am MiSTer ist das
+        # Fenster beim Start null, auf der Elite II steht dort der Einschalt-
+        # inhalt des Speichers (orange Zeile "Programm" im Solo-Betrieb)
+        f.b(J_MEINE, 0)
+        f.b(J_SKIPJA, 0)
+        f.b(J_SKIPN, 0)
+        f.text(T_PROGRAMM, "", 64)
+        f.text(T_NAECHST, "", 64)
         self.liste_schreiben(L_A, [], L_A_MAX, J_LISTEZ)
         if modus == "GEMEINSAM":
             f.b(J_MODUS, f.b(J_MODUS) | M_GEMEINSAM)
@@ -1244,6 +1303,22 @@ class Jam:
         self.wahl_zeigen()
         if k == "ORGEL":
             self.spieler.kalt()
+        self.neu_anfangen()
+        return None
+
+    def klang_eintragen(self, a):
+        """allein: wie das Stueck klingen soll (reSID, MP3, echter SID oder ORGEL)"""
+        if self.e.get("klang") == "ORIGINAL":
+            if sidton_finden():
+                a["resid"] = True
+            else:
+                a["original"] = self.netz.url("/original", pfad=a["pfad"], lied=a["lied"],
+                                              ab="%.3f" % a.get("ab", 0.0))
+        elif self.chip_an():
+            a["chip"] = True
+
+    def neu_anfangen(self):
+        """das laufende Stueck mit dem neuen Klang an derselben Stelle weiter"""
         a = self.aktuell
         if a:                                   # an derselben Stelle weiter
             neu = dict(a)
@@ -1254,6 +1329,10 @@ class Jam:
             if neu["ab"] >= neu["laenge"] - 2:
                 return None
             neu["los"] = None
+            neu.pop("resid", None)
+            neu.pop("original", None)
+            neu.pop("chip", None)
+            self.klang_eintragen(neu)
             self.auftrag_starten(neu)
         return None
 
@@ -1473,11 +1552,7 @@ class Jam:
         if merken:                          # beim Liedwechsel nicht: sonst
             self.allein.verlauf.append(pfad)   # verstopft ein Stueck den Verlauf
         a = dict(info, pfad=pfad, lied=lied, datei=datei, laenge=laenge, ab=0.0, los=None)
-        if self.e.get("klang") == "ORIGINAL":
-            if sidton_finden():
-                a["resid"] = True
-            else:
-                a["original"] = self.netz.url("/original", pfad=pfad, lied=lied, ab=0)
+        self.klang_eintragen(a)
         self.f.b(J_STERNE, self.e.get("sterne", {}).get("%s#%d" % (pfad, lied), 0))
         self.auftrag_starten(a)
 
@@ -1604,6 +1679,8 @@ class Jam:
                     a["resid"] = True
                 else:
                     a["original"] = True
+            elif self.chip_an():
+                a["chip"] = True
         # Einstieg: so weit hinein, wie der Lauf bis zum Start braucht
         # (gemessen) - sonst liefe der MERIDIAN das ganze Stueck hinter dem
         # Sender her und der Wechsel schnitte ihm das Ende ab

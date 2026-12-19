@@ -39,6 +39,21 @@ Anfragen der App: Art 17, Befehl als Text.
                    Bewertung je Geraet und Eintrag, danach nicht aenderbar
    BEWSTAND        1: sendet noch; 0: fertig (Text mit 0); 2: Fehler (Text)
 
+Einsenden aus dem SPIELMACHER (Schritt 7, plan_spielmacher.md):
+   HOLE NAME       was beim letzten Mal fuer NAME.MOD eingesandt wurde: Merker
+                   (Bit 0: NAME.MOD liegt auf Laufwerk 3, Bit 1: hat schon id
+                   und Schluessel), Titel, Autor, Stand, drei Zeilen (je mit
+                   0), Lizenz (Byte 0-3: frei, gpl3, ccby, nurladen)
+   SENDE ...       Felder mit 0 getrennt: NAME, Titel, Autor, Stand, drei
+                   Zeilen, Lizenz ("0"-"3"), Rechte ("1") - schickt NAME.MOD
+                   von Laufwerk 3 als Spiel in den KATALOG (Status 1). Gibt
+                   es fuer NAME schon id + Schluessel, wird es eine neue
+                   Fassung derselben Einsendung.
+   SENDESTAND      1: sendet noch; 0: fertig, Antwort id (Text), 0,
+                   Schluessel, 0, Fassung (Text), 0; 2: Fehler, zwei Zeilen
+                   mit 0
+   id und Schluessel merkt sich katalog.json ("einsendungen", je NAME.MOD,
+   samt der Felder fuer das naechste Mal) - das Projekt bleibt, wie es ist.
 Bewerten: Der Dienst legt beim ersten Mal eine zufaellige Geraetekennung an
 (katalog.json neben der Sprache) und schickt sie mit; der Server speichert
 nur einen Hash davon. Was das Geraet schon bewertet hat, merkt sich
@@ -57,9 +72,14 @@ import urllib.error
 import urllib.request
 import zipfile
 
-LISTE_URL = "https://retro-modern.net/api/katalog/liste.json"
-BEWERTEN_URL = "https://retro-modern.net/api/katalog/bewerten"
-WURZEL = "https://retro-modern.net"
+# MERIDIAN_KATALOG=http://192.168.100.43:8196: ein Katalog-Server zur Probe
+# (katalog/server/katalog.py) statt retro-modern.net - fuer das Einsenden.
+WURZEL = os.environ.get("MERIDIAN_KATALOG", "https://retro-modern.net").rstrip("/")
+LISTE_URL = WURZEL + "/api/katalog/liste.json"
+BEWERTEN_URL = WURZEL + "/api/katalog/bewerten"
+EINSENDEN_URL = WURZEL + "/api/katalog/einsenden"
+LIZENZEN = ("frei", "gpl3", "ccby", "nurladen")     # Reihenfolge wie im SPIELMACHER
+SENDE_FELDER = (38, 24, 16, 38, 38, 38)             # Titel, Autor, Stand, drei Zeilen
 KOPF = {"User-Agent": "MERIDIAN-816-KATALOG/1.0 (retro-modern.net)"}
 NEU_NACH = 5 * 60
 GRENZE = 16 * 1024 * 1024        # so gross darf ein Download sein
@@ -126,6 +146,21 @@ def sicherer_name(n):
     return n.strip(". ")[:64]
 
 
+def von_meridian(b):
+    """Zeichensatz des MERIDIAN -> Unicode (ASCII und die Umlaute; Rest weg)"""
+    return "".join(c for c in b.decode("latin-1") if 32 <= ord(c) < 127 or c in "äöüÄÖÜß°§").strip()
+
+
+def mod_name(roh):
+    """"LAVAGOLD" oder "lavagold.mod" -> "LAVAGOLD.MOD", sonst None (8.3 wie am MERIDIAN)"""
+    n = (roh.decode("latin-1") if isinstance(roh, bytes) else str(roh)).strip().upper()
+    if n.endswith(".MOD"):
+        n = n[:-4]
+    if not 1 <= len(n) <= 8 or any(not (c.isascii() and (c.isalnum() or c in "_-")) for c in n):
+        return None
+    return n + ".MOD"
+
+
 class Katalog:
     def __init__(self, zu_meridian, dateien, ordner):
         self.zu = zu_meridian
@@ -150,6 +185,13 @@ class Katalog:
         self.l_text = b""
         self.l_prozent = 0
         self.l_daten = None               # (id, version, Bytes): schon geholt, wartet auf "ersetzen"
+        # Einsenden (SPIELMACHER)
+        self.e_laeuft = False
+        self.e_status = 2                 # 0 fertig, 1 sendet, 2 Fehler
+        # SENDESTAND ohne SENDE (DRAHT neu gestartet, waehrend der SPIELMACHER
+        # wartete): kein "fertig" mit leerer Antwort, sondern ehrlich
+        self.e_text = self.fehler_zeilen("The upload was interrupted. Please try again.")
+        self.e_sperre = threading.Lock()  # katalog.json: Hauptfaden und Sendefaden
 
     def einst_pfad(self):
         return os.path.join(self.ordner(), "katalog.json")
@@ -468,6 +510,122 @@ class Katalog:
         finally:
             self.b_laeuft = False
 
+    # -------------------------------------------------- Einsenden (SPIELMACHER)
+    def einsendungen(self):
+        e = self.einst().get("einsendungen")
+        return e if isinstance(e, dict) else {}
+
+    def mod_pfad(self, name):
+        """NAME.MOD auf Laufwerk 3 (Gross-/Kleinschreibung egal) oder None"""
+        try:
+            for n in os.listdir(self.dateien()):
+                if n.upper() == name and os.path.isfile(os.path.join(self.dateien(), n)):
+                    return os.path.join(self.dateien(), n)
+        except OSError:
+            pass
+        return None
+
+    def hole(self, roh):
+        name = mod_name(roh)
+        e = (self.einsendungen().get(name) or {}) if name else {}
+        merker = (1 if name and self.mod_pfad(name) else 0) | (2 if e.get("id") else 0)
+        zeilen = (list(e.get("zeilen") or []) + ["", "", ""])[:3]
+        b = bytearray([merker])
+        for f, breite in zip([e.get("titel"), e.get("autor"), e.get("stand")] + zeilen, SENDE_FELDER):
+            b += self.zu(str(f or ""))[:breite] + b"\0"
+        b.append(LIZENZEN.index(e["lizenz"]) if e.get("lizenz") in LIZENZEN else 0)
+        return 0, bytes(b)
+
+    def fehler_zeilen(self, text):
+        """-> zwei Zeilen fuer den Kasten des SPIELMACHERs (je hoechstens 46)"""
+        import textwrap
+        z = (textwrap.wrap(self.m(text), 46) + ["", ""])[:2]
+        return z[0].encode("latin-1") + b"\0" + z[1].encode("latin-1") + b"\0"
+
+    def einsendung_merken(self, name, **felder):
+        """Felder der Einsendung NAME.MOD in katalog.json ergaenzen (lesen und schreiben in einem)"""
+        with self.e_sperre:
+            e = self.einsendungen()
+            e[name] = dict(e.get(name) or {}, **felder)
+            self.einst_merken(einsendungen=e)
+
+    def sende(self, roh):
+        teile = roh.split(b"\0")
+        if len(teile) < 9:
+            return 2, self.fehler_zeilen("Bad request")
+        name = mod_name(teile[0])
+        titel, autor, stand, z1, z2, z3 = (von_meridian(t)[:b] for t, b in zip(teile[1:7], SENDE_FELDER))
+        if not name:
+            return 2, self.fehler_zeilen("The project name does not work as a file name.")
+        try:
+            liz = LIZENZEN[int(teile[7][:1].decode("latin-1") or "0")]
+        except (ValueError, IndexError):
+            liz = LIZENZEN[0]
+        w = {"titel": titel, "autor": autor, "stand": stand, "zeilen": [z1, z2, z3], "lizenz": liz}
+        if self.e_laeuft:                         # vor dem Merken: der laufende Faden schreibt
+            return 2, self.fehler_zeilen("Still sending - please wait.")  # sonst seine Felder zurueck
+        self.einsendung_merken(name, **w)         # das Getippte gleich merken: der Kasten des
+                                                  # SPIELMACHERs ist zu, ein Fehler soll es nicht kosten
+        if teile[8][:1] != b"1":
+            return 2, self.fehler_zeilen("Please confirm that this is your own work.")
+        if not titel or not autor or not (z1 or z2 or z3):
+            return 2, self.fehler_zeilen("Please fill in title, author and a short description.")
+        if not self.mod_pfad(name):
+            return 2, self.fehler_zeilen("%s is not on drive 3 - export the game with E first." % name)
+        self.e_laeuft = True
+        self.e_status, self.e_text = 1, b""
+        threading.Thread(target=self.faden_senden, args=(name, w), daemon=True).start()
+        return 1, b""
+
+    def faden_senden(self, name, w):
+        import base64
+        try:
+            with open(self.mod_pfad(name) or "", "rb") as f:
+                daten = f.read()
+            text = " ".join(z for z in w["zeilen"] if z)
+            j = {"v": 1, "titel": w["titel"], "autor": w["autor"], "text": text, "kategorie": "spiel",
+                 "stand": w["stand"], "lizenz": w["lizenz"], "rechte": True,
+                 "datei": {"name": name, "daten": base64.b64encode(daten).decode()}}
+            alt = self.einsendungen().get(name) or {}
+            versuche = [dict(j, id=alt["id"], schluessel=alt["schluessel"])] \
+                if isinstance(alt.get("id"), int) and isinstance(alt.get("schluessel"), str) else []
+            versuche.append(j)                # unbekannt geworden (zurueckgezogen ...): neu
+            for k, versuch in enumerate(versuche):
+                try:
+                    with oeffnen(EINSENDEN_URL, json.dumps(versuch).encode()) as r:
+                        a = json.loads(r.read(4096))
+                    code = 200
+                except urllib.error.HTTPError as x:
+                    code = x.code
+                    try:
+                        a = json.loads(x.read(4096))
+                    except ValueError:
+                        a = {}
+                if code == 403 and k + 1 < len(versuche):
+                    print("Katalog: alte Einsendung unbekannt, sende neu", name, flush=True)
+                    continue
+                break
+            if code != 200:
+                raise ValueError({413: "The game is too big for the KATALOG.",
+                                  429: "Too many uploads - try again in a minute.",
+                                  503: "The KATALOG is busy - try again in a few days."}.get(
+                                      code, "The KATALOG did not take it: " + str(a.get("fehler") or code)))
+            self.einsendung_merken(name, **w, id=a["id"], schluessel=a["schluessel"],
+                                   version=a.get("version", 1))
+            with self.lock:
+                self.e_status = 0
+                self.e_text = (str(a["id"]).encode() + b"\0" + str(a["schluessel"]).encode("ascii", "replace")
+                               + b"\0" + str(a.get("version", 1)).encode() + b"\0")
+            print("Katalog: eingesandt", name, "id", a["id"], "Fassung", a.get("version"), flush=True)
+        except Exception as x:
+            with self.lock:
+                self.e_status = 2
+                self.e_text = self.fehler_zeilen("No connection to the KATALOG." if isinstance(x, OSError)
+                                                 else str(x))
+            print("Katalog: Fehler beim Einsenden", name, x, flush=True)
+        finally:
+            self.e_laeuft = False
+
     # -------------------------------------------------- Anfragen der App
     def anfrage(self, text):
         """Befehl -> (Status, Antwort); Texte (Status 1-3) enden mit 0"""
@@ -477,6 +635,8 @@ class Katalog:
         return status, antwort
 
     def befehl(self, text):
+        if text[:6].upper() == b"SENDE ":          # Felder mit Leerzeichen und 0 dazwischen
+            return self.sende(text[6:])
         teile = text.decode("latin-1").strip().split()
         wort = teile[0].upper() if teile else "STAND"
         try:
@@ -596,6 +756,13 @@ class Katalog:
             self.b_status, self.b_text = 1, b""
             threading.Thread(target=self.faden_bewerten, args=(e, sterne), daemon=True).start()
             return 1, b""
+        if wort == "HOLE":
+            return self.hole(teile[1] if len(teile) > 1 else "")
+        if wort == "SENDESTAND":
+            with self.lock:
+                if self.e_laeuft:
+                    return 1, b""
+                return self.e_status, self.e_text
         if wort == "BEWSTAND":
             with self.lock:
                 if self.b_laeuft:

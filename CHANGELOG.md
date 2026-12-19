@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.8.7
+- **Brought up to the official core state 20261127** (`Retro-Modern/MERIDIAN_MiSTer`; the emulator was at 20261030). The five ROMs in `roms/` are converted again from `rom/*.hex`
+  (one byte per line, 16 KB each; the conversion was checked first by rebuilding the old ROMs from core commit `529b32e` - they were byte-identical to the ones shipped here).
+  What the core brought since 20261030, and what it means for the emulator:
+  - **US keyboard layout** (core 20261113): new bit 2 in PFORTE `$C10C`. New option `--layout de|mac|us` (or `MERIDIAN_LAYOUT`), default `de`. Before, the emulator never set the register, so the Mac layout
+    was not reachable either. With `us`, Alt+a/o/u/s give ä, ö, ü, ß (checked: ASC = 228, 246, 252, 223).
+  - **F7 logo key / system card, F8 EDIT editor, BRUN, SCHUB, workshop map scrolling, SPIELMACHER support** (core 20261118 to 20261127): all in the ROMs, no hardware change. F7, F8/EDIT (including
+    the line sorting on leaving) and `BRUN` were run headless. `SCHUB` needs hardware the emulator does not have (like the core without it: `SCHUB(-1)` gives an error, no hang).
+  - **Network service 2.5** (24 Nov 2026, package `MERIDIAN_network.zip` from retro-modern.net, compared file by file with the 2.4 files shipped before - the emulator had no changes of its own in them):
+    `draht.py` (request 18, song search for SPIELMACHER; also identical to `tools/draht.py` of the core), `katalog_dienst.py` (sending from SPIELMACHER: `HOLE`, `SENDE`, `SENDESTAND`;
+    `MERIDIAN_KATALOG` selects another KATALOG server), `sidjam_dienst.py` (SID JAM: command `CHIP AN|AUS` for a real SID chip, ffmpeg when mpg123 is missing, the window is cleared at start) and
+    `radio_dienst.py` (ffmpeg when mpg123 is missing). The changelog on the website names none of this for SID JAM. The other service files, `hvsc_index.tsv.gz`, the examples and the C sources of
+    `sidkern`, `sidton` and `bildwandler` are identical to 2.4. The real SID chip only matters for the Elite II / C64 Ultimate; in the emulator SID JAM sounds as before (ORGEL, reSID or MP3).
+- **Fix in the CPU: IRQ one instruction later after `PLP`/`CLI`.** The 65C816 decides an interrupt with the I flag from *before* the last instruction (the core's `P65C816.sv` does the same). The emulator used the new
+  flag at once. In `BRUN` (core 20261127) the code in bank `$FF` runs in emulation mode and ends with `PLP`, `RTL`; the emulator took the frame IRQ between the two, the interrupt entry set PBR to 0, `RTI` does not
+  restore PBR in emulation mode, and the return landed in bank 0 (`BRK` at `$00:746A`). Now `BRUN` returns to BASIC. New field `i_prev` in `Cpu`.
+- **Fix: PINSEL registers read back like the hardware.** `$C008` and `$C028` (palette index) and `$C00B` (IRQ enable) returned the stored write value of the register file, not the real state; `$C00C` is now
+  masked to 2 bits as in `pinsel.sv`. The core's test bench (`PINSEL REG RASTER`) failed on this before and passes now.
+- Version 0.8.7. README (German and English) names core 20261127, `--layout`, F7/F8 and the new sources; the `__pycache__` folders and the compiled Linux files were not taken into the package.
+- Tested on Linux (SDL 2.30, `make` without warnings, `meridian --version`, `--layout xx` refused, `--layout us` starts, `--dienst-test` = "Selbsttest OK"), and headless with all core test programs
+  (`pruefstand`, `montest`, `krantest`, `speichertest`, `zusatzdiag`, `filtertest`, `neustart`, `rvdemo`): all report no errors. The old module fix at `$DDBB` stays off (old and new kernel ROM already contain the fix).
+- **Not tested:** the SDL window with a real keyboard (the US layout and F7/F8 were tested through the emulator's key queue, not through SDL events), sound, macOS and Windows, SPIELMACHER (not in this repository),
+  KATALOG downloads.
+
 ## 0.8.6
 - **Network service updated from 2.0 to 2.4** (package "MERIDIAN network" of 19 Nov 2026 from retro-modern.net; the package is 2.4, it contains the 2.3 changes). The Python files in `dienst/` are the unchanged
   files of the package, no emulator patches:

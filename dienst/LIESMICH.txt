@@ -1,4 +1,4 @@
-Netzdienst fuer den Emulator (MERIDIAN 816 Netzdienst, Version 2.4 vom 19.11.2026, (c) 2026 retro-modern.net,
+Netzdienst fuer den Emulator (MERIDIAN 816 Netzdienst, Version 2.5 vom 24.11.2026, (c) 2026 retro-modern.net,
 kostenlos nutzen und unveraendert weitergeben). Die Python-Dateien hier sind unveraendert aus dem Netzwerk-Paket des Cores;
 der Emulator startet draht.py selbst (Python 3.8+ noetig) und gibt ihm das DRAHT-Fenster (Bank $FD) als gemeinsame Datei.
 

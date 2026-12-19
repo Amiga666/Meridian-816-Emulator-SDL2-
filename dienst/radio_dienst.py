@@ -82,9 +82,10 @@ DATEI_MAX = 4_000_000_000       # FAT32 kann nicht mehr
 
 # Dekoder: mpg123 (auf dem MiSTer, 1.25); am Mac stuerzt mpg123 1.33 bei
 # manchen Stroemen in der Pipe ab, dort nimmt der Dienst ffmpeg. Beide liefern
-# 16 Bit mit Vorzeichen, Stereo, in der Rate des Formats.
+# 16 Bit mit Vorzeichen, Stereo, in der Rate des Formats. Ohne mpg123 (NAS
+# METEOR neben dem Elite II: dessen apt ist verbogen) ebenfalls ffmpeg.
 def dekoder(rate):
-    if sys.platform == "darwin" and shutil.which("ffmpeg"):
+    if (sys.platform == "darwin" or not shutil.which("mpg123")) and shutil.which("ffmpeg"):
         return ["ffmpeg", "-loglevel", "quiet", "-i", "-", "-f", "s16le", "-ac", "2", "-ar", str(rate), "-"]
     return ["mpg123", "-q", "-s", "-r", str(rate), "--stereo", "-"]
 

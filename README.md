@@ -1,4 +1,4 @@
-# MERIDIAN 816 – Emulator (Stufe 1 / Stage 1, 0.8.6)
+# MERIDIAN 816 – Emulator (Stufe 1 / Stage 1, 0.8.7)
 
 **[Deutsch](#deutsch) · [English](#english)**
 
@@ -11,7 +11,7 @@ Lizenz / License: GPL-3.0-or-later (wie der Core / like the core). Fremdcode und
 
 # Deutsch
 
-Die ROMs in `roms/` sind aus `rom/*.hex` des Core-Repos umgewandelt (Stand 30.10.2026, Core 20261030, je 16 KB).
+Die ROMs in `roms/` sind aus `rom/*.hex` des Core-Repos umgewandelt (Stand 27.11.2026, Core 20261127, je 16 KB).
 
 ## Bauen und starten
 
@@ -29,7 +29,7 @@ Unter Windows laufen alle Apps des Netzdienstes wie am Mac (WEATHER, NEWS, ATLAS
 
     macOS:  brew install sdl2         Linux: sudo apt install libsdl2-dev
     make
-    ./meridian                        # Optionen: --pal  --no-sdram  --scale N  --fullscreen  --roms DIR  --module DATEI  --version
+    ./meridian                        # Optionen: --pal  --no-sdram  --scale N  --fullscreen  --roms DIR  --module DATEI  --layout de|mac|us  --version
 
 `make` baut außerdem `dienst/bildwandler` (JPG/PNG/GIF für PICTURES, PAINT, WRITE und den Druck; Quelle in `tools/bildwandler/`, braucht nur einen C-Compiler)
 sowie `dienst/sidkern` und `dienst/sidton` für SID JAM (Quellen in `tools/sidkern/` und `tools/sidton/`, auch nur ein C-/C++-Compiler) und den kleinen MP3-Dekoder
@@ -44,7 +44,8 @@ Hotkeys. Die Host-Taste ist auf **macOS Cmd**, auf **Linux die Windows-Taste (Su
 **Cmd+C** Mauszeiger des Betriebssystems zeigen/verbergen (er ist über dem Fenster verborgen, weil der MERIDIAN seinen eigenen zeichnet; `--show-cursor` lässt ihn sichtbar), **Cmd+M** Ton aus/an, **Cmd+R** Reset, **Cmd+P** PAL/NTSC,
 **Cmd+F** Vollbild, **Cmd+S** Screenshot (`meridian-screenshot.bmp`), **Cmd+D** Ordner von Laufwerk 3 im Dateimanager zeigen (dort liegen auch die gedruckten PDFs), **Cmd+Q** Beenden.
 Die Tasten werden als PS/2-Scancodes (Satz 2) nach Tastenposition weitergereicht, das Kern-ROM
-macht daraus das deutsche Layout. Beide Alt/Option-Tasten wirken als AltGr (@, {, [ …).
+macht daraus die Belegung. Standard ist **Deutsch (PC)**; `--layout us` (oder `MERIDIAN_LAYOUT=us`) wählt die **US-Belegung** (Core ab 20261113, wie „Keyboard: US“ im MiSTer-Menü), `--layout mac` die Mac-Belegung. Beide Alt/Option-Tasten wirken als AltGr (@, {, [ …); bei der US-Belegung ergibt Alt+a/o/u/s die Umlaute ä, ö, ü, ß (mit Umschalt Ä, Ö, Ü).
+**F7** ist die Logo-Taste (Systemkarte), **F8** öffnet den Editor EDIT in der Werkstatt.
 **Linux:** Der Emulator schaltet die Texteingabe von SDL ab. Sonst fragt SDL bei jeder Taste die Eingabemethode (IBus, Fcitx), und die nimmt beim deutschen Layout
 ä, ö, ü und ß für sich – der MERIDIAN sieht dann keinen Tastendruck (mit US-Layout merkt man es nicht, dieselben Tasten ergeben dort ASCII).
 `MERIDIAN_TASTEN_DEBUG=1` zeigt jedes Tastenereignis (Scancode, Taste) auf stderr, `MERIDIAN_TEXTEINGABE=1` lässt die Texteingabe zum Vergleichen an.
@@ -89,7 +90,7 @@ genau zum alten ROM passen; beim mitgelieferten neuen ROM bleibt das ausgeschalt
 | 65C816 (emulierend und nativ, BCD, Block-Moves, WAI/STP, IRQ/NMI) | fertig, bootet Kern und BASIC |
 | Speicherkarte: Chip-RAM, SPIEGEL, Zusatzspeicher 15,7 MB, DRAHT-Bank, ROMs, Modul-ROM | fertig |
 | PINSEL: 2 Ebenen, Text 40/80, Kacheln, Bitmap 16/256, Scrolling, Palette, Raster-/Bild-IRQ | fertig; eine Zeile wird im Voraus gezeichnet wie in der Hardware, Palettenwechsel wirken punktgenau; auf Ebene B ist Pixelwert 0 durchsichtig, auch bei Bitmap 16 mit Palettenbank |
-| PFORTE: Tastatur, Timer A/B, µs-Uhr, Kalenderuhr, Maus | fertig; Joysticks sind verdrahtet, aber noch keine Eingabequelle |
+| PFORTE: Tastatur (Belegung Deutsch/Mac/US über `--layout`, Register `$C10C`), Timer A/B, µs-Uhr, Kalenderuhr, Maus | fertig; Joysticks sind verdrahtet, aber noch keine Eingabequelle |
 | KRAN (Blitter) | fertig, aber ohne Zeitverbrauch (Auftrag läuft sofort); Bit 2 „rückwärts“ als Zeilenreihenfolge gedeutet – gegen den Verilog-Code prüfen |
 | TRUHE (Laufwerke 1 und 2, `.DSK`/`.IMG`/`.HDF`, FAT16, lesen und schreiben) | fertig, getestet mit DIR, LOAD, SAVE; schreibgeschützte Dateien werden als „nur lesen“ eingehängt |
 | KOBOLD (32 Sprites, Spiegeln, doppelt groß, hinter Ebene B, Kollisionen, Kontur) | fertig, nach `kobold.sv` |
@@ -97,7 +98,7 @@ genau zum alten ROM passen; beim mitgelieferten neuen ROM bleibt das ausgeschalt
 | PINSEL-Look: Glanz (SHINE), Leuchten (GLOW), Tusche (INK: Kontur und Schlagschatten) | fertig, nach `pinsel.sv` |
 | ORGEL (Ton): 4 Synthesestimmen (SID-Wellenformen, Sync, Ring, Hüllkurve), Filter, 8 Samplekanäle mit Crusher/Verzerrung, Echo, Stereo | fertig, rechnet im 1-MHz-Takt nach `orgel.sv`; Ausgabe 48 kHz über SDL |
 | BOTE: `.MER`-Programme laden (Chip-RAM und Zusatzspeicher, Autostart per NMI), Module (`.MOD`, schreibgeschützt ab `$40:0000`, überstehen Resets), Speicherstand `.sav` als Laufwerk 0 | fertig, getestet mit MONTEST, KRANTEST, DOSTEST, LADETEST, KOBOLDE, GRAFIK, BALLETT, COUNTER, STARKSTROM |
-| DRAHT: Fenster Bank `$FD` als gemeinsame Datei, daran der echte Netzdienst 2.4 `dienst/draht.py` (Python 3): **Laufwerk 3 = Ordner**, `NET`-Befehle | fertig für macOS, Linux und Windows (Windows: Python 3.8+ nötig, siehe „Windows (MSYS2)“) |
+| DRAHT: Fenster Bank `$FD` als gemeinsame Datei, daran der echte Netzdienst 2.5 `dienst/draht.py` (Python 3): **Laufwerk 3 = Ordner**, `NET`-Befehle | fertig für macOS, Linux und Windows (Windows: Python 3.8+ nötig, siehe „Windows (MSYS2)“) |
 
 Offen: `FETCH` (braucht das BOTE-Postfach, meldet im Simulationsmodus selbst „only on the MiSTer“).
 
@@ -130,7 +131,7 @@ Wetter, Nachrichten und Radio mit `CERTIFICATE_VERIFY_FAILED`. Der Emulator gibt
 steht beim Start in der Konsole („DRAHT: HTTPS-Zertifikate: …“); hat Python gar keine, kommt dort ein Hinweis mit der Abhilfe
 (`Install Certificates.command` im Python-Ordner oder `pip3 install certifi`).
 
-**HORIZONT (Modul) und seine Apps:** Der Emulator bringt den Netzdienst 2.4 (für HORIZONT bis 2.6) mit. Damit laufen
+**HORIZONT (Modul) und seine Apps:** Der Emulator bringt den Netzdienst 2.5 (für HORIZONT bis 2.6) mit. Damit laufen
 WEATHER (und das Wetter in der Menüleiste), NEWS, ATLAS (Browser-Seite und Downloads), TAKTSTOCK (Netz-Jam), RADIO (auch Mitschnitt „REC“, 32 kHz/12 Bit), SID JAM (siehe unten), PICTURES und PAINT mit JPG/PNG/GIF, **KATALOG** (Software von retro-modern.net, mit Bewertung; „Load“ legt sie auf Laufwerk 3, ZIP-Pakete werden ausgepackt), das **Drucken** (siehe unten) und die **LEITUNG** für Online-Spiele wie HANSE&HIEBE (rohe TCP-Verbindung samt SID-Musik über reSID). Die Browser-Seite ist nur auf
 diesem Rechner erreichbar: `http://localhost:8816/` (`--ablage-port N`, 0 = aus; `MERIDIAN_ABLAGE_LAN=1` öffnet sie wie am MiSTer fürs Heimnetz).
 Der Dienst baut von selbst keine Verbindung ins Netz auf; er geht nur ins Netz, wenn BASIC einen `NET`-Befehl schickt oder eine App geöffnet wird
@@ -179,9 +180,9 @@ oder gehört dem Benutzer.
 
 | Was | Wofür | Quelle | Lizenz |
 |---|---|---|---|
-| MERIDIAN-Core (`MERIDIAN_MiSTer`) | ROMs `roms/*.rom` (aus `rom/*.hex`, Core 20261030); Hardware-Vorlage für den Emulator (`rtl/*.sv`); `dienst/draht.py` und `dienst/disk.py` (unverändert aus `tools/`) | <https://github.com/Retro-Modern/MERIDIAN_MiSTer> | GPL-3.0-or-later, © 2026 retro-modern.net |
+| MERIDIAN-Core (`MERIDIAN_MiSTer`) | ROMs `roms/*.rom` (aus `rom/*.hex`, Core 20261127); Hardware-Vorlage für den Emulator (`rtl/*.sv`); `dienst/draht.py` (Anfrage 18, Netzdienst 2.5), `dienst/disk.py` und `dienst/leitung_dienst.py` (unverändert aus `tools/`; bei `draht.py` ohne die Brücke `--fern` für den Elite II) | <https://github.com/Retro-Modern/MERIDIAN_MiSTer> | GPL-3.0-or-later, © 2026 retro-modern.net |
 | Microsoft BASIC M6502 1.1 | BASIC im ROM `roms/basic.rom` (über den Core) | Core-Repo, `basic/quelle/` | MIT, © Microsoft Corporation |
-| Netzdienst 2.4 (19.11.2026) | `dienst/*.py` (Laufwerk 3, `NET`, Wetter, Nachrichten, Radio, ATLAS, TAKTSTOCK, SID JAM, Bilder, Drucken, KATALOG, LEITUNG), `dienst/zeichensatz.bin`, `dienst/hvsc_index.tsv.gz`, Beispiele `dienst/beispiele/` (`C64GAMES.FIL`, `MERIDIAN.DRW`) | <https://retro-modern.net/en/downloads.html> (Paket „MERIDIAN network“) | © 2026 retro-modern.net, kostenlos nutzbar und unverändert weitergebbar (siehe `dienst/LIESMICH.txt`) |
+| Netzdienst 2.5 (24.11.2026) | `dienst/*.py` (Laufwerk 3, `NET`, Wetter, Nachrichten, Radio, ATLAS, TAKTSTOCK, SID JAM, Bilder, Drucken, KATALOG, LEITUNG), `dienst/zeichensatz.bin`, `dienst/hvsc_index.tsv.gz`, Beispiele `dienst/beispiele/` (`C64GAMES.FIL`, `MERIDIAN.DRW`) | <https://retro-modern.net/en/downloads.html> (Paket „MERIDIAN network“) | © 2026 retro-modern.net, kostenlos nutzbar und unverändert weitergebbar (siehe `dienst/LIESMICH.txt`) |
 | `bildwandler` | Quelle für JPG/PNG/GIF → BMP/PDF (`tools/bildwandler/`), vom Netzdienst gerufen | im Netzdienst-Paket (`bildwandler-quelle/`) | © 2026 retro-modern.net |
 | stb_image, stb_image_write | Bilder lesen und schreiben in `bildwandler` (`tools/bildwandler/stb/`) | <https://github.com/nothings/stb> (Stand `003501f6d7a8668ce8b6d875e34dd97ad0d5d5b5`), Sean Barrett | Public Domain oder MIT, nach Wahl |
 | `sidkern` | 6510-/C64-Umgebung, liefert den SID-Registerstrom für SID JAM (`tools/sidkern/`) | von retro-modern.net bereitgestellter Quelltext | GPL-3.0-or-later, © 2026 retro-modern.net |
@@ -209,7 +210,7 @@ den SID-Klang; `qpdf` und `poppler-utils` (`pdftotext`, `pdfinfo`, `pdftoppm`) z
 
 # English
 
-The ROMs in `roms/` are converted from `rom/*.hex` of the core repository (as of 30 Oct 2026, core 20261030, 16 KB each).
+The ROMs in `roms/` are converted from `rom/*.hex` of the core repository (as of 27 Nov 2026, core 20261127, 16 KB each).
 
 ## Build and run
 
@@ -227,7 +228,7 @@ On Windows all apps of the network service work as on the Mac (WEATHER, NEWS, AT
 
     macOS:  brew install sdl2         Linux: sudo apt install libsdl2-dev
     make
-    ./meridian                        # options: --pal  --no-sdram  --scale N  --fullscreen  --roms DIR  --module FILE  --version
+    ./meridian                        # options: --pal  --no-sdram  --scale N  --fullscreen  --roms DIR  --module FILE  --layout de|mac|us  --version
 
 `make` also builds `dienst/bildwandler` (JPG/PNG/GIF for PICTURES, PAINT, WRITE and printing; source in `tools/bildwandler/`, needs only a C compiler),
 `dienst/sidkern` and `dienst/sidton` for SID JAM (sources in `tools/sidkern/` and `tools/sidton/`, again only a C/C++ compiler) and the small MP3 decoder
@@ -241,7 +242,8 @@ Without SDL there is a test run: `make headless && ./meridian-headless roms 300 
 Hotkeys. The host key is **Cmd on macOS**, the **Windows key (Super) on Linux** and **Ctrl+Shift on Windows** (the Windows key is taken by the system almost everywhere there: Win+D, E, R, S, M, P, Q, F, C, 1, 2 …). Every hotkey written as "Cmd+…" below works with the host key, e.g. Cmd+Q on the Mac, **Win+Q** on Linux and **Ctrl+Shift+Q** on Windows. Other keys with Ctrl+Shift still go to the MERIDIAN unchanged. Change it with `--hotkey` or `MERIDIAN_HOTKEY`: `gui`, `ctrl+shift`, `ctrl`, `alt`, `shift+alt` … (hold the modifiers) or a hold key `f12`, `scrolllock`, `pause`, `printscreen`, `menu` (hold it, then press the key; it is not passed to the MERIDIAN). Cold start also has its own key, **Cmd+K** (needed when Shift is part of the host key). The mapping is printed to stderr at start.
 **Cmd+C** show/hide the operating system's mouse pointer (it is hidden over the window because the MERIDIAN draws its own; `--show-cursor` keeps it visible), **Cmd+M** sound off/on, **Cmd+R** reset, **Cmd+P** PAL/NTSC,
 **Cmd+F** full screen, **Cmd+S** screenshot (`meridian-screenshot.bmp`), **Cmd+D** show the folder of drive 3 in the file manager (printed PDFs end up there, too), **Cmd+Q** quit.
-Keys are passed on as PS/2 scancodes (set 2) by key position; the core ROM turns them into the German layout. Both Alt/Option keys work as AltGr (@, {, [ …).
+Keys are passed on as PS/2 scancodes (set 2) by key position; the core ROM turns them into the layout. The default is **German (PC)**; `--layout us` (or `MERIDIAN_LAYOUT=us`) selects the **US layout** (core 20261113 and later, like "Keyboard: US" in the MiSTer menu), `--layout mac` the Mac layout. Both Alt/Option keys work as AltGr (@, {, [ …); with the US layout Alt+a/o/u/s give the umlauts ä, ö, ü, ß (with Shift Ä, Ö, Ü).
+**F7** is the logo key (system card), **F8** opens the editor EDIT in the workshop.
 **Linux:** the emulator turns SDL's text input off. Otherwise SDL asks the input method (IBus, Fcitx) about every key, and with the German layout it takes
 ä, ö, ü and ß for itself – the MERIDIAN then sees no key press at all (with the US layout you do not notice, the same keys produce ASCII there).
 `MERIDIAN_TASTEN_DEBUG=1` prints every key event (scancode, key) to stderr, `MERIDIAN_TEXTEINGABE=1` keeps text input on for comparison.
@@ -286,7 +288,7 @@ exactly match the old ROM; with the bundled new ROM it stays off; `--no-module-f
 | 65C816 (emulation and native mode, BCD, block moves, WAI/STP, IRQ/NMI) | done, boots the kernel and BASIC |
 | Memory map: chip RAM, SPIEGEL, expansion memory 15.7 MB, DRAHT bank, ROMs, module ROM | done |
 | PINSEL: 2 layers, text 40/80, tiles, bitmap 16/256, scrolling, palette, raster/frame IRQ | done; a line is drawn ahead of time like in the hardware, palette changes take effect to the pixel; on layer B pixel value 0 is transparent, also for bitmap 16 with a palette bank |
-| PFORTE: keyboard, timers A/B, µs clock, calendar clock, mouse | done; joysticks are wired up but there is no input source yet |
+| PFORTE: keyboard (German/Mac/US layout via `--layout`, register `$C10C`), timers A/B, µs clock, calendar clock, mouse | done; joysticks are wired up but there is no input source yet |
 | KRAN (blitter) | done, but takes no time (the job runs at once); bit 2 "backwards" interpreted as line order – to be checked against the Verilog code |
 | TRUHE (drives 1 and 2, `.DSK`/`.IMG`/`.HDF`, FAT16, read and write) | done, tested with DIR, LOAD, SAVE; write-protected files are attached as "read only" |
 | KOBOLD (32 sprites, mirroring, double size, behind layer B, collisions, outline) | done, after `kobold.sv` |
@@ -294,7 +296,7 @@ exactly match the old ROM; with the bundled new ROM it stays off; `--no-module-f
 | PINSEL look: shine (SHINE), glow (GLOW), ink (INK: outline and drop shadow) | done, after `pinsel.sv` |
 | ORGEL (sound): 4 synthesis voices (SID waveforms, sync, ring, envelope), filter, 8 sample channels with crusher/distortion, echo, stereo | done, runs at the 1 MHz clock after `orgel.sv`; output 48 kHz via SDL |
 | BOTE: load `.MER` programs (chip RAM and expansion memory, autostart via NMI), modules (`.MOD`, write-protected from `$40:0000`, survive resets), saved state `.sav` as drive 0 | done, tested with MONTEST, KRANTEST, DOSTEST, LADETEST, KOBOLDE, GRAFIK, BALLETT, COUNTER, STARKSTROM |
-| DRAHT: window bank `$FD` as a shared file, with the real network service 2.4 `dienst/draht.py` (Python 3) attached: **drive 3 = folder**, `NET` commands | done for macOS, Linux and Windows (Windows: needs Python 3.8+, see "Windows (MSYS2)") |
+| DRAHT: window bank `$FD` as a shared file, with the real network service 2.5 `dienst/draht.py` (Python 3) attached: **drive 3 = folder**, `NET` commands | done for macOS, Linux and Windows (Windows: needs Python 3.8+, see "Windows (MSYS2)") |
 
 Open: `FETCH` (needs the BOTE mailbox; in simulation mode it reports "only on the MiSTer" itself).
 
@@ -327,7 +329,7 @@ weather, news and radio with `CERTIFICATE_VERIFY_FAILED`. The emulator therefore
 is shown in the console at startup ("DRAHT: HTTPS-Zertifikate: …"); if Python has none at all, a hint with the remedy appears there
 (`Install Certificates.command` in the Python folder, or `pip3 install certifi`).
 
-**HORIZONT (module) and its apps:** the emulator ships network service 2.4 (for HORIZONT up to 2.6). With it these work:
+**HORIZONT (module) and its apps:** the emulator ships network service 2.5 (for HORIZONT up to 2.6). With it these work:
 WEATHER (and the weather in the menu bar), NEWS, ATLAS (browser page and downloads), TAKTSTOCK (network jam), RADIO (including recording "REC", 32 kHz/12 bit), SID JAM (see below), PICTURES and PAINT with JPG/PNG/GIF, **KATALOG** (software from retro-modern.net, with ratings; "Load" puts it on drive 3, ZIP packages are unpacked), **printing** (see below) and the **LEITUNG** for online games such as HANSE&HIEBE (a plain TCP connection, with the SID music through reSID). The browser page is reachable only on
 this computer: `http://localhost:8816/` (`--ablage-port N`, 0 = off; `MERIDIAN_ABLAGE_LAN=1` opens it to the home network as on the MiSTer).
 The service never opens a network connection on its own; it goes online only when BASIC sends a `NET` command or an app is opened
@@ -376,9 +378,9 @@ or belongs to the user.
 
 | What | Used for | Source | License |
 |---|---|---|---|
-| MERIDIAN core (`MERIDIAN_MiSTer`) | ROMs `roms/*.rom` (from `rom/*.hex`, core 20261030); hardware reference for the emulator (`rtl/*.sv`); `dienst/draht.py` and `dienst/disk.py` (unchanged from `tools/`) | <https://github.com/Retro-Modern/MERIDIAN_MiSTer> | GPL-3.0-or-later, © 2026 retro-modern.net |
+| MERIDIAN core (`MERIDIAN_MiSTer`) | ROMs `roms/*.rom` (from `rom/*.hex`, core 20261127); hardware reference for the emulator (`rtl/*.sv`); `dienst/draht.py` (request 18, network service 2.5), `dienst/disk.py` and `dienst/leitung_dienst.py` (unchanged from `tools/`; `draht.py` includes the `--fern` bridge for the Elite II, which the emulator does not use) | <https://github.com/Retro-Modern/MERIDIAN_MiSTer> | GPL-3.0-or-later, © 2026 retro-modern.net |
 | Microsoft BASIC M6502 1.1 | BASIC in the ROM `roms/basic.rom` (via the core) | core repository, `basic/quelle/` | MIT, © Microsoft Corporation |
-| Network service 2.4 (19 Nov 2026) | `dienst/*.py` (drive 3, `NET`, weather, news, radio, ATLAS, TAKTSTOCK, SID JAM, pictures, printing, KATALOG, LEITUNG), `dienst/zeichensatz.bin`, `dienst/hvsc_index.tsv.gz`, examples `dienst/beispiele/` (`C64GAMES.FIL`, `MERIDIAN.DRW`) | <https://retro-modern.net/en/downloads.html> (package "MERIDIAN network") | © 2026 retro-modern.net, free to use and to pass on unchanged (see `dienst/LIESMICH.txt`) |
+| Network service 2.5 (24 Nov 2026) | `dienst/*.py` (drive 3, `NET`, weather, news, radio, ATLAS, TAKTSTOCK, SID JAM, pictures, printing, KATALOG, LEITUNG), `dienst/zeichensatz.bin`, `dienst/hvsc_index.tsv.gz`, examples `dienst/beispiele/` (`C64GAMES.FIL`, `MERIDIAN.DRW`) | <https://retro-modern.net/en/downloads.html> (package "MERIDIAN network") | © 2026 retro-modern.net, free to use and to pass on unchanged (see `dienst/LIESMICH.txt`) |
 | `bildwandler` | source for JPG/PNG/GIF → BMP/PDF (`tools/bildwandler/`), called by the network service | in the network service package (`bildwandler-quelle/`) | © 2026 retro-modern.net |
 | stb_image, stb_image_write | reading and writing images in `bildwandler` (`tools/bildwandler/stb/`) | <https://github.com/nothings/stb> (revision `003501f6d7a8668ce8b6d875e34dd97ad0d5d5b5`), Sean Barrett | public domain or MIT, your choice |
 | `sidkern` | 6510/C64 environment, delivers the SID register stream for SID JAM (`tools/sidkern/`) | source code provided by retro-modern.net | GPL-3.0-or-later, © 2026 retro-modern.net |
